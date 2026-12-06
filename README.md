@@ -2,6 +2,12 @@
 
 Command line tool for EVA01 API using Bluetooth Low Energy interface.
 
-Single self-contained page: open `blecmd.html` in Chrome or Edge (Web Serial / Web Bluetooth). No build, no dependencies.
+Single self-contained page (`public/index.html`), no build and no dependencies.
+Open it in Chrome or Edge (Web Bluetooth): locally, or from the Cloudflare deploy.
+
+## Cloudflare
+
+`wrangler.jsonc` serves the `public/` folder as static assets, so the repository
+can be imported as is in Workers & Pages (or deployed with `npx wrangler deploy`).
 
 Part of the EVA01 lightsaber project.
