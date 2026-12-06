@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lightsaber BLE Console</title>
+<style>
+:root{
+  --primary:#00d4ff; --primary-hover:#00a8cc; --secondary:#ff6b35;
+  --bg:#11151c; --card:#171d26; --card2:#1e2632; --line:#2a3542;
+  --text:#dfe7f0; --muted:#8b9bb0; --ok:#28c76f; --warn:#ffab00; --err:#ff5c5c;
+  --radius:8px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.45;
+     display:flex;flex-direction:column;overflow:hidden}
+h1{margin:0;font-weight:600}
+code,.mono{font-family:ui-monospace,Consolas,"Courier New",monospace}
+
+/* ---------- top bar ---------- */
+header{background:#0d1117;border-bottom:1px solid var(--line);
+       padding:.6rem 1rem;display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;flex-shrink:0}
+header .title{font-weight:700;color:var(--primary);font-size:1rem;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--err);display:inline-block;margin-right:.4rem}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.spacer{flex:1}
+
+button{background:var(--card2);border:1px solid var(--line);color:var(--text);
+  padding:.45rem .85rem;border-radius:6px;cursor:pointer;font-size:.85rem;font-family:inherit;
+  transition:border-color .15s,color .15s}
+button:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#06222b;font-weight:600}
+.btn-primary:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover);color:#06222b}
+
+/* ---------- status strip ---------- */
+.wrap{max-width:1180px;margin:0 auto;padding:1rem;width:100%;display:flex;flex-direction:column;
+      flex:1;min-height:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:.6rem;margin-bottom:1rem;flex-shrink:0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:.55rem .7rem}
+.stat .k{font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.stat .v{font-size:1.05rem;font-weight:600;color:var(--primary);margin-top:.15rem}
+.stat .v.on{color:var(--ok)}
+.stat .v.off{color:var(--err)}
+
+/* ---------- console ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+      padding:.7rem;display:flex;flex-direction:column;flex:1;min-height:0}
+.console{background:#0a0e13;border:1px solid var(--line);border-radius:var(--radius);
+  padding:.6rem;flex:1;min-height:0;overflow-y:auto;font-family:ui-monospace,Consolas,monospace;
+  font-size:.8rem;white-space:pre-wrap;word-break:break-word;line-height:1.4;margin-bottom:.6rem}
+.console::-webkit-scrollbar{width:10px}
+.console::-webkit-scrollbar-track{background:#0a0e13}
+.console::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px}
+
+.log-entry{margin-bottom:2px}
+.log-sent{color:var(--primary)}
+.log-received{color:var(--ok)}
+.log-error{color:var(--err)}
+.log-info{color:var(--muted);font-style:italic}
+
+.console-input-row{display:flex;align-items:center;gap:.5rem;background:var(--card2);
+  border:1px solid var(--line);border-radius:6px;padding:.4rem .6rem;flex-shrink:0}
+.console-prompt{color:var(--primary);font-weight:700;font-family:ui-monospace,Consolas,monospace}
+.console-input{flex:1;background:transparent;border:none;color:var(--text);
+  font-family:ui-monospace,Consolas,monospace;font-size:.85rem;outline:none}
+.console-input::placeholder{color:var(--muted)}
+</style>
+</head>
+<body>
+    <header>
+        <span class="title">⚔️ Lightsaber · BLE Console</span>
+        <span class="spacer"></span>
+        <button class="btn-primary" id="connectBtn">🔗 Connetti al dispositivo</button>
+        <span><span class="dot" id="statusDot"></span><span id="statusText" style="font-size:.8rem">Disconnesso</span></span>
+    </header>
+
+    <div class="wrap">
+        <div class="stats">
+            <div class="stat"><div class="k">Status</div><div class="v" id="connectionStatus">Disconnesso</div></div>
+            <div class="stat"><div class="k">Device</div><div class="v" id="deviceName">–</div></div>
+            <div class="stat"><div class="k">MTU</div><div class="v" id="mtuValue">–</div></div>
+        </div>
+
+        <div class="card">
+            <div class="console" id="consoleOutput">
+                <div class="log-info">BLE Lightsaber Console inizializzata...</div>
+                <div class="log-info">Premi 'Connetti al dispositivo' per iniziare</div>
+            </div>
+            <div class="console-input-row">
+                <span class="console-prompt">&gt;</span>
+                <input type="text" class="console-input mono" id="commandInput" placeholder="Digita un comando (ad esempio: 'help') e premi INVIO..." disabled>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SERVICE_UUID = '12345678-1234-5678-1234-56789abcdef0';
+        const CMD_CHARACTERISTIC_UUID = '12345678-1234-1234-1234-1234567890ad';
+        const RESP_CHARACTERISTIC_UUID = '12345678-1234-1234-1234-1234567890ae';
+
+        let device = null;
+        let cmdCharacteristic = null;
+        let respCharacteristic = null;
+        let isConnected = false;
+        let responseBuffer = '';
+        let responseTimeout = null;
+
+        const connectBtn = document.getElementById('connectBtn');
+        const commandInput = document.getElementById('commandInput');
+        const consoleOutput = document.getElementById('consoleOutput');
+        const connectionStatus = document.getElementById('connectionStatus');
+        const deviceName = document.getElementById('deviceName');
+        const mtuValue = document.getElementById('mtuValue');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+
+        function log(message, type = 'info') {
+            const entry = document.createElement('div');
+            entry.className = `log-entry log-${type}`;
+            entry.textContent = message;
+            consoleOutput.appendChild(entry);
+            consoleOutput.scrollTop = consoleOutput.scrollHeight;
+        }
+
+        function updateStatus(connected) {
+            isConnected = connected;
+            connectionStatus.textContent = connected ? 'Connesso' : 'Disconnesso';
+            connectionStatus.className = connected ? 'v on' : 'v off';
+            statusDot.classList.toggle('on', connected);
+            statusText.textContent = connected ? 'Connesso' : 'Disconnesso';
+            commandInput.disabled = !connected;
+            connectBtn.textContent = connected ? '🔌 Disconnetti' : '🔗 Connetti al dispositivo';
+            connectBtn.disabled = false;
+        }
+
+        async function connectToDevice() {
+            try {
+                log('Ricerca dispositivi BLE...', 'info');
+
+                device = await navigator.bluetooth.requestDevice({
+                    filters: [{ services: [SERVICE_UUID] }]
+                });
+
+                deviceName.textContent = device.name || 'Unknown';
+                log(`Dispositivo trovato: ${device.name}`, 'info');
+
+                device.addEventListener('gattserverdisconnected', onDisconnected);
+
+                log('Connessione al GATT server...', 'info');
+                const server = await device.gatt.connect();
+
+                log('Recupero servizio...', 'info');
+                const service = await server.getPrimaryService(SERVICE_UUID);
+
+                log('Recupero caratteristiche...', 'info');
+                cmdCharacteristic = await service.getCharacteristic(CMD_CHARACTERISTIC_UUID);
+                respCharacteristic = await service.getCharacteristic(RESP_CHARACTERISTIC_UUID);
+
+                // DEBUG: Verifica proprietà
+                console.log('CMD Characteristic properties:', cmdCharacteristic.properties);
+                console.log('RESP Characteristic properties:', respCharacteristic.properties);
+                log(`CMD properties: write=${cmdCharacteristic.properties.write}, writeWithoutResponse=${cmdCharacteristic.properties.writeWithoutResponse}`, 'info');
+
+                log('Abilitazione notifiche...', 'info');
+                await respCharacteristic.startNotifications();
+                respCharacteristic.addEventListener('characteristicvaluechanged', handleResponse);
+
+                log('Notifiche abilitate correttamente', 'info');
+                log('Connessione stabilita con successo!', 'info');
+                updateStatus(true);
+                commandInput.focus();
+
+            } catch (error) {
+                log(`Errore: ${error.message}`, 'error');
+                updateStatus(false);
+            }
+        }
+
+        function onDisconnected() {
+            log('Dispositivo disconnesso', 'error');
+            updateStatus(false);
+            deviceName.textContent = '-';
+            mtuValue.textContent = '-';
+            cmdCharacteristic = null;
+            respCharacteristic = null;
+        }
+
+        async function disconnect() {
+            if (device && device.gatt.connected) {
+                await device.gatt.disconnect();
+                log('Disconnesso dal dispositivo', 'info');
+            }
+            updateStatus(false);
+        }
+
+        function handleResponse(event) {
+            const value = event.target.value;
+            const decoder = new TextDecoder('utf-8');
+            const text = decoder.decode(value);
+
+            console.log('Ricevuto:', text.length, 'bytes ->', text);
+
+            // Mostra direttamente tutto il testo ricevuto
+            if (text.trim()) {
+                const lines = text.split('\n');
+                lines.forEach(line => {
+                    if (line.trim()) {
+                        log(line, 'received');
+                    }
+                });
+            }
+        }
+
+        async function sendCommand(command) {
+            if (!isConnected || !cmdCharacteristic) {
+                log('Non connesso al dispositivo', 'error');
+                return;
+            }
+
+            try {
+                const encoder = new TextEncoder();
+                const data = encoder.encode(command);
+
+                log(`> ${command} (${data.length} bytes)`, 'sent');
+                console.log('Invio comando:', command, 'Bytes:', Array.from(data));
+
+                // Prova prima con writeValue (con response)
+                await cmdCharacteristic.writeValue(data);
+
+                log('Comando inviato con conferma, attendo risposta...', 'info');
+            } catch (error) {
+                log(`Errore invio comando: ${error.message}`, 'error');
+                console.error('Errore dettagliato:', error);
+            }
+        }
+
+        connectBtn.addEventListener('click', async () => {
+            if (isConnected) {
+                await disconnect();
+            } else {
+                await connectToDevice();
+            }
+        });
+
+        commandInput.addEventListener('keypress', async (e) => {
+            if (e.key === 'Enter') {
+                const command = commandInput.value.trim();
+                if (command) {
+                    await sendCommand(command);
+                    commandInput.value = '';
+                }
+            }
+        });
+
+        if (!navigator.bluetooth) {
+            log('Web Bluetooth API non supportata in questo browser', 'error');
+            log('Usa Chrome, Edge o Opera su desktop/Android', 'error');
+            connectBtn.disabled = true;
+        }
+    </script>
+</body>
+</html>
